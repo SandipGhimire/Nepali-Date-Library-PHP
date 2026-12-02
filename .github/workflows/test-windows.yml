@@ -2,9 +2,9 @@ name: Test & Build (Windows)
 
 on:
   push:
-    branches: [master]
+    branches: [feature/extensible-constants]
   pull_request:
-    branches: [master]
+    branches: [feature/extensible-constants]
 
 jobs:
   test:
