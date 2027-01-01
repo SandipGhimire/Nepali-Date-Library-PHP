@@ -1,0 +1,2 @@
+# Left out of the package that Composer downloads
+/composer.phar export-ignore
