@@ -270,6 +270,28 @@ class NepaliDate
     }
 
     /**
+     * Like withDate(), but keeps the time of day of this instance.
+     *
+     * @return static
+     */
+    private function withDateAndTime(int $year, int $month, int $day): self
+    {
+        $result = $this->withDate($year, $month, $day);
+        $days = $this->dayNumber($result) - $this->dayNumber($this);
+        $result->timestampMs = $this->timestampMs + $days * Utils::MS_PER_DAY;
+
+        return $result;
+    }
+
+    /**
+     * Counts whole days on this calendar's wall clock, so the time of day makes no difference.
+     */
+    private function dayNumber(self $date): int
+    {
+        return self::floorDiv($date->timestampMs + $this->getConstants()->utcOffsetMs, Utils::MS_PER_DAY);
+    }
+
+    /**
      * Sets the internal properties based on the provided instant (epoch ms).
      */
     private function setEnglishDate(int $timestampMs): void
@@ -436,7 +458,7 @@ class NepaliDate
     }
 
     /**
-     * Adds the specified number of months to the current Nepali date.
+     * Adds the specified number of months to the current Nepali date, keeping the time of day.
      */
     public function addMonths(int $months): self
     {
@@ -459,11 +481,11 @@ class NepaliDate
         $daysInNewMonth = $map[$yearIndex]['days'][$newMonth];
         $newDay = min($this->day, $daysInNewMonth);
 
-        return $this->withDate($newYear, $newMonth, $newDay);
+        return $this->withDateAndTime($newYear, $newMonth, $newDay);
     }
 
     /**
-     * Adds the specified number of years to the current Nepali date.
+     * Adds the specified number of years to the current Nepali date, keeping the time of day.
      */
     public function addYears(int $years): self
     {
@@ -478,7 +500,7 @@ class NepaliDate
         $daysInMonth = $map[$yearIndex]['days'][$this->month];
         $newDay = min($this->day, $daysInMonth);
 
-        return $this->withDate($newYear, $this->month, $newDay);
+        return $this->withDateAndTime($newYear, $this->month, $newDay);
     }
 
     /**
@@ -547,6 +569,7 @@ class NepaliDate
 
     /**
      * Calculates the difference between two dates in the specified unit.
+     * Only the calendar dates count, not the time of day.
      *
      * @param 'year'|'month'|'day' $unit
      */
@@ -554,7 +577,7 @@ class NepaliDate
     {
         switch ($unit) {
             case 'day':
-                return self::floorDiv($this->timestampMs - $date->timestampMs, 86400000);
+                return $this->dayNumber($this) - $this->dayNumber($date);
 
             case 'month':
                 $yearDiff = $this->year - $date->year;
@@ -628,11 +651,11 @@ class NepaliDate
     }
 
     /**
-     * Returns a new NepaliDate representing the start of the current month.
+     * Returns a new NepaliDate representing the start of the current month (1st day, 00:00:00).
      */
     public function startOfMonth(): self
     {
-        return $this->withDate($this->year, $this->month, 1);
+        return $this->withDate($this->year, $this->month, 1)->startOfDay();
     }
 
     /**
@@ -645,11 +668,11 @@ class NepaliDate
     }
 
     /**
-     * Returns a new NepaliDate representing the start of the current year.
+     * Returns a new NepaliDate representing the start of the current year (1st Baisakh, 00:00:00).
      */
     public function startOfYear(): self
     {
-        return $this->withDate($this->year, 0, 1);
+        return $this->withDate($this->year, 0, 1)->startOfDay();
     }
 
     /**

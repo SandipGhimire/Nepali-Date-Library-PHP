@@ -53,4 +53,21 @@ final class DateConverterTest extends TestCase
         $this->expectException(RuntimeException::class);
         BStoAD('1800-01-01');
     }
+
+    public function testADtoBSRejectsDatesThatDoNotExist(): void
+    {
+        foreach (['2024-02-31', '2023-02-29', '2024-04-31', '2024-13-01', '2024-00-10', '2024-01-00'] as $date) {
+            try {
+                ADtoBS($date);
+                self::fail("{$date} was accepted");
+            } catch (InvalidArgumentException $err) {
+                self::assertSame("Invalid date input '{$date}'", $err->getMessage());
+            }
+        }
+    }
+
+    public function testADtoBSAcceptsLeapDay(): void
+    {
+        self::assertSame('2080-11-17', ADtoBS('2024-02-29'));
+    }
 }

@@ -43,7 +43,8 @@ function ADtoBS(string $adDate, string $dateClass = NepaliDate::class): string
     }
 
     $ad = DateTimeImmutable::createFromFormat('!Y-m-d', $adDate, new DateTimeZone('UTC'));
-    if ($ad === false) {
+    // createFromFormat() rolls days that do not exist over into the next month, so compare the result.
+    if ($ad === false || $ad->format('Y-m-d') !== $adDate) {
         throw new \InvalidArgumentException("Invalid date input '{$adDate}'");
     }
 

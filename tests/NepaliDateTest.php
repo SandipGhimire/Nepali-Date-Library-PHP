@@ -488,4 +488,50 @@ final class NepaliDateTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         NepaliDate::getCalendarDays(2080, 12);
     }
+
+    /** @return NepaliDate[] the same day at 00:00, 05:45, 12:00:30.250 and 23:59:59.999 in Nepal */
+    private static function moments(): array
+    {
+        $noon = new NepaliDate(new \DateTimeImmutable('2024-05-14T06:15:30.250Z')); // 2081-02-01
+
+        return [$noon->startOfDay(), new NepaliDate('2081-02-01'), $noon, $noon->endOfDay()];
+    }
+
+    private static function time(NepaliDate $d): array
+    {
+        return [$d->getHours(), $d->getMinutes(), $d->getSeconds(), $d->getMilliseconds()];
+    }
+
+    public function testArithmeticKeepsTheTimeOfDay(): void
+    {
+        foreach (self::moments() as $d) {
+            foreach ([$d->addDays(40), $d->addMonths(5), $d->addMonths(-14), $d->addYears(3), $d->addYears(-100)] as $moved) {
+                self::assertSame(self::time($d), self::time($moved));
+                self::assertSame($moved->toString(), (new NepaliDate($moved->getTime()))->toString());
+            }
+            self::assertSame('2081/7/1', $d->addMonths(5)->toString());
+            self::assertSame('2084/2/1', $d->addYears(3)->toString());
+        }
+    }
+
+    public function testStartOfMonthAndYearAreAtMidnight(): void
+    {
+        foreach (self::moments() as $d) {
+            self::assertSame([0, 0, 0, 0], self::time($d->startOfMonth()));
+            self::assertSame([0, 0, 0, 0], self::time($d->startOfYear()));
+            self::assertSame('2081/1/1', $d->startOfYear()->toString());
+        }
+    }
+
+    public function testTimeOfDayDoesNotChangeADifferenceInDays(): void
+    {
+        foreach (self::moments() as $a) {
+            foreach (self::moments() as $b) {
+                self::assertSame(0, $a->diff($b, 'day'));
+                self::assertSame(6, $a->addDays(6)->diff($b, 'day'));
+                self::assertSame(-6, $b->diff($a->addDays(6), 'day'));
+                self::assertSame($a->daysInMonth(), $a->addMonths(1)->diff($b, 'day'));
+            }
+        }
+    }
 }
