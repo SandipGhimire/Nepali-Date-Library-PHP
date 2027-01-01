@@ -6,6 +6,7 @@ namespace NepaliDateLibrary;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use NepaliDateLibrary\Helper\Utils;
 use RuntimeException;
 use Throwable;
 
@@ -47,7 +48,9 @@ function ADtoBS(string $adDate, string $dateClass = NepaliDate::class): string
     }
 
     try {
-        $nepaliDate = new $dateClass($ad);
+        $nepaliDate = new $dateClass(
+            $ad->getTimestamp() * 1000 + Utils::dayShiftMs($dateClass::getConstants()->utcOffsetMs)
+        );
         return $nepaliDate->format('YYYY-MM-DD');
     } catch (Throwable $err) {
         throw new RuntimeException('Failed to convert AD to BS', 0, $err);
@@ -73,9 +76,9 @@ function BStoAD(string $bsDate, string $dateClass = NepaliDate::class): string
 
     try {
         $nepaliDateInstance = new $dateClass($bsDate);
-        $date = $nepaliDateInstance->getEnglishDate();
+        $wallClockMs = $nepaliDateInstance->getTime() + $nepaliDateInstance->getConstants()->utcOffsetMs;
 
-        return $date->format('Y-m-d');
+        return gmdate('Y-m-d', (int) floor($wallClockMs / 1000));
     } catch (Throwable $err) {
         throw new RuntimeException('Failed to convert BS to AD', 0, $err);
     }

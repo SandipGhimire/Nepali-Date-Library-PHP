@@ -122,6 +122,9 @@ final class PluggableConstantsTest extends TestCase
 
         $invalidDay = new ExtendedNepaliDate('3000-01-30');
         $reflector = new \ReflectionProperty(NepaliDate::class, 'day');
+        if (PHP_VERSION_ID < 80100) {
+            $reflector->setAccessible(true); // no-op since 8.1, deprecated in 8.5
+        }
         $reflector->setValue($invalidDay, 32);
         $this->assertFalse($invalidDay->isValidInstance());
     }

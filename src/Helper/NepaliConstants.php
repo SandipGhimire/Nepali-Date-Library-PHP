@@ -5,50 +5,34 @@ declare(strict_types=1);
 namespace NepaliDateLibrary\Helper;
 
 use InvalidArgumentException;
+use LogicException;
 
 /**
  * A complete set of calendar data (year table, epoch, UTC offset and name tables).
  *
  * Treat instances as immutable: build one with NepaliConstants::define() and return it from a
  * NepaliDate subclass. It is validated and snapshotted the first time a date uses it.
+ *
+ * The processed snapshots returned by NepaliDate::getConstants() are shared by every date, so they
+ * are read-only. Clone one to get an editable copy.
+ *
+ * @property array<int, array{year:int, days:int[]}> $dateMap
+ * @property int $epoch
+ * @property int $utcOffsetMs
+ * @property string[] $weekEn
+ * @property string[] $weekShortEn
+ * @property string[] $weekNp
+ * @property string[] $weekShortNp
+ * @property string[] $monthEn
+ * @property string[] $monthShortEn
+ * @property string[] $monthNp
+ * @property string[] $monthShortNp
+ * @property string[] $numberNp
  */
 class NepaliConstants
 {
-    /** @var array<int, array{year:int, days:int[]}> */
-    public $dateMap;
-
-    /** @var int */
-    public $epoch;
-
-    /** @var int */
-    public $utcOffsetMs;
-
-    /** @var string[] */
-    public $weekEn;
-
-    /** @var string[] */
-    public $weekShortEn;
-
-    /** @var string[] */
-    public $weekNp;
-
-    /** @var string[] */
-    public $weekShortNp;
-
-    /** @var string[] */
-    public $monthEn;
-
-    /** @var string[] */
-    public $monthShortEn;
-
-    /** @var string[] */
-    public $monthNp;
-
-    /** @var string[] */
-    public $monthShortNp;
-
-    /** @var string[] */
-    public $numberNp;
+    /** @var array<string, mixed> */
+    private $values;
 
     public function __construct(
         array $dateMap,
@@ -64,18 +48,20 @@ class NepaliConstants
         array $monthShortNp,
         array $numberNp
     ) {
-        $this->dateMap = $dateMap;
-        $this->epoch = $epoch;
-        $this->utcOffsetMs = $utcOffsetMs;
-        $this->weekEn = $weekEn;
-        $this->weekShortEn = $weekShortEn;
-        $this->weekNp = $weekNp;
-        $this->weekShortNp = $weekShortNp;
-        $this->monthEn = $monthEn;
-        $this->monthShortEn = $monthShortEn;
-        $this->monthNp = $monthNp;
-        $this->monthShortNp = $monthShortNp;
-        $this->numberNp = $numberNp;
+        $this->values = [
+            'dateMap' => $dateMap,
+            'epoch' => $epoch,
+            'utcOffsetMs' => $utcOffsetMs,
+            'weekEn' => $weekEn,
+            'weekShortEn' => $weekShortEn,
+            'weekNp' => $weekNp,
+            'weekShortNp' => $weekShortNp,
+            'monthEn' => $monthEn,
+            'monthShortEn' => $monthShortEn,
+            'monthNp' => $monthNp,
+            'monthShortNp' => $monthShortNp,
+            'numberNp' => $numberNp,
+        ];
     }
 
     /**
@@ -84,6 +70,54 @@ class NepaliConstants
      * @var NepaliConstants|null
      */
     private $snapshot = null;
+
+    /**
+     * Returns a field. On a read-only snapshot this is a copy, so writing into a returned array
+     * never reaches the shared data.
+     *
+     * @return mixed
+     */
+    public function &__get(string $name)
+    {
+        if (!array_key_exists($name, $this->values)) {
+            throw new LogicException('Unknown Nepali constant "' . $name . '"');
+        }
+        if ($this->snapshot === $this) {
+            $copy = $this->values[$name];
+
+            return $copy;
+        }
+
+        return $this->values[$name];
+    }
+
+    /**
+     * @param mixed $value
+     * @throws LogicException on a read-only snapshot or an unknown field
+     */
+    public function __set(string $name, $value): void
+    {
+        if (!array_key_exists($name, $this->values)) {
+            throw new LogicException('Unknown Nepali constant "' . $name . '"');
+        }
+        if ($this->snapshot === $this) {
+            throw new LogicException('These Nepali constants are read-only, clone them to make changes');
+        }
+        $this->values[$name] = $value;
+    }
+
+    public function __isset(string $name): bool
+    {
+        return isset($this->values[$name]);
+    }
+
+    /**
+     * A clone is an independent, editable calendar: it must not reuse the original's snapshot.
+     */
+    public function __clone()
+    {
+        $this->snapshot = null;
+    }
 
     /**
      * Returns the validated, ready-to-use form of these constants.

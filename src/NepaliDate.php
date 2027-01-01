@@ -141,10 +141,16 @@ class NepaliDate
     private static function dateTimeFromMs(int $ms): DateTimeImmutable
     {
         $seconds = self::floorDiv($ms, 1000);
-        $micros = $ms - $seconds * 1000;
-        $fraction = str_pad((string) ($micros * 1000), 6, '0', STR_PAD_LEFT);
+        $millis = $ms - $seconds * 1000;
+        $date = new DateTimeImmutable("@{$seconds}");
 
-        return new DateTimeImmutable("@{$seconds}.{$fraction}");
+        // Set the fraction separately: in "@-5.25" PHP applies the minus sign to the fraction too.
+        return $date->setTime(
+            (int) $date->format('G'),
+            (int) $date->format('i'),
+            (int) $date->format('s'),
+            $millis * 1000
+        );
     }
 
     /**
@@ -193,36 +199,87 @@ class NepaliDate
     }
 
     /**
+     * Converts an instant (epoch ms) to Nepali date fields.
+     *
+     * @return array{0:int,1:int,2:int} [year, month(0-11), day]
+     */
+    private static function toFields(NepaliConstants $c, int $timestampMs): array
+    {
+        $map = $c->dateMap;
+        $days = self::floorDiv($timestampMs + $c->utcOffsetMs - $c->epoch, Utils::MS_PER_DAY);
+
+        if ($days < 0 || $days >= $map[count($map) - 1]['daysTillNow']) {
+            throw new InvalidArgumentException('Date is out of the supported range');
+        }
+
+        $entry = $map[Utils::findYearIndex($map, $days)];
+        $days -= $entry['daysTillNow'] - $entry['totalDays'];
+
+        $month = 0;
+        while ($days >= $entry['days'][$month]) {
+            $days -= $entry['days'][$month];
+            $month++;
+        }
+
+        return [$entry['year'], $month, $days + 1];
+    }
+
+    /**
+     * @param array<int, array{year:int, days:int[]}> $map
+     */
+    private static function isValidIn(array $map, int $year, int $month, int $day): bool
+    {
+        $yearIndex = $year - $map[0]['year'];
+        if ($yearIndex < 0 || $yearIndex >= count($map) || $month < 0 || $month > 11) {
+            return false;
+        }
+
+        return $day >= 1 && $day <= $map[$yearIndex]['days'][$month];
+    }
+
+    /**
+     * Builds a date for the static helpers, which have no instance to copy and so must go through
+     * the subclass constructor. A constructor with other parameters would give a wrong date, so
+     * check it.
+     *
+     * @return static
+     */
+    private static function construct(int $year, int $month, int $day): self
+    {
+        $date = new static($year, $month, $day);
+        if ($date->year !== $year || $date->month !== $month || $date->day !== $day) {
+            throw new \LogicException(
+                static::class . ' must accept the NepaliDate constructor arguments (year, month, day) to use this static method'
+            );
+        }
+
+        return $date;
+    }
+
+    /**
+     * Copies this instance and moves the copy to another Nepali date.
+     *
+     * @return static
+     */
+    private function withDate(int $year, int $month, int $day): self
+    {
+        $result = $this->clone();
+        $result->set($year, $month, $day);
+
+        return $result;
+    }
+
+    /**
      * Sets the internal properties based on the provided instant (epoch ms).
      */
     private function setEnglishDate(int $timestampMs): void
     {
+        [$year, $month, $day] = self::toFields($this->getConstants(), $timestampMs);
+
         $this->timestampMs = $timestampMs;
-
-        $c = $this->getConstants();
-        $map = $c->dateMap;
-        $mapCount = count($map);
-
-        $nepalWallClockMs = $timestampMs + $c->utcOffsetMs;
-        $daysCount = self::floorDiv($nepalWallClockMs - $c->epoch, 86400000);
-
-        if ($daysCount < 0 || $daysCount >= $map[$mapCount - 1]['daysTillNow']) {
-            throw new InvalidArgumentException('Date is out of the supported range');
-        }
-
-        $idx = Utils::findYearIndex($map, $daysCount);
-        $tmp = $map[$idx];
-        $daysCount -= $tmp['daysTillNow'] - $tmp['totalDays'];
-
-        $month = 0;
-        while ($daysCount >= $tmp['days'][$month]) {
-            $daysCount -= $tmp['days'][$month];
-            $month++;
-        }
-
-        $this->year = $tmp['year'];
+        $this->year = $year;
         $this->month = $month;
-        $this->day = $daysCount + 1;
+        $this->day = $day;
     }
 
     /**
@@ -241,19 +298,10 @@ class NepaliDate
             throw new InvalidArgumentException('Nepal year out of range!');
         }
 
-        $tmp = $map[$idx];
-        $d = $tmp['daysTillNow'] - $tmp['totalDays'];
-
         $m = $month % 12;
-        $mm = $m < 0 ? 12 + $m : $m;
+        $days = Utils::daysBeforeMonth($map[$idx], $m < 0 ? 12 + $m : $m) + $date - 1;
 
-        for ($i = 0; $i < $mm; $i++) {
-            $d += $tmp['days'][$i];
-        }
-        $d += $date - 1;
-
-        $utcTimestamp = $c->epoch + $d * 86400000;
-        $this->setEnglishDate($utcTimestamp);
+        $this->setEnglishDate($c->epoch + $days * Utils::MS_PER_DAY + Utils::dayShiftMs($c->utcOffsetMs));
     }
 
     /**
@@ -266,10 +314,16 @@ class NepaliDate
 
     /**
      * Creates a copy of the current NepaliDate instance.
+     *
+     * The copy is made without calling the constructor, so subclasses may have any constructor and
+     * keep their extra fields. Every method that returns a new date builds on this one. Define
+     * __clone() if your subclass needs special copying.
+     *
+     * @return static
      */
     public function clone(): self
     {
-        return new static($this);
+        return clone $this;
     }
 
     /**
@@ -375,7 +429,10 @@ class NepaliDate
      */
     public function addDays(int $days): self
     {
-        return new static($this->timestampMs + $days * 86400000);
+        $result = $this->clone();
+        $result->setEnglishDate($this->timestampMs + $days * 86400000);
+
+        return $result;
     }
 
     /**
@@ -402,7 +459,7 @@ class NepaliDate
         $daysInNewMonth = $map[$yearIndex]['days'][$newMonth];
         $newDay = min($this->day, $daysInNewMonth);
 
-        return new static($newYear, $newMonth, $newDay);
+        return $this->withDate($newYear, $newMonth, $newDay);
     }
 
     /**
@@ -421,7 +478,7 @@ class NepaliDate
         $daysInMonth = $map[$yearIndex]['days'][$this->month];
         $newDay = min($this->day, $daysInMonth);
 
-        return new static($newYear, $this->month, $newDay);
+        return $this->withDate($newYear, $this->month, $newDay);
     }
 
     /**
@@ -429,7 +486,9 @@ class NepaliDate
      */
     public static function minimum(): DateTimeImmutable
     {
-        return self::dateTimeFromMs(static::getConstants()->epoch);
+        $c = static::getConstants();
+
+        return self::dateTimeFromMs($c->epoch + Utils::dayShiftMs($c->utcOffsetMs));
     }
 
     /**
@@ -442,7 +501,9 @@ class NepaliDate
         $last = $map[count($map) - 1];
         // daysTillNow is a count (1-indexed); the last valid day sits at
         // offset (daysTillNow - 1).
-        return self::dateTimeFromMs($c->epoch + ($last['daysTillNow'] - 1) * 86400000);
+        return self::dateTimeFromMs(
+            $c->epoch + ($last['daysTillNow'] - 1) * Utils::MS_PER_DAY + Utils::dayShiftMs($c->utcOffsetMs)
+        );
     }
 
     /**
@@ -478,7 +539,7 @@ class NepaliDate
      */
     public function getWeeksInMonth(): int
     {
-        $firstDay = new static($this->year, $this->month, 1);
+        $firstDay = $this->withDate($this->year, $this->month, 1);
         $firstDayOfWeek = $firstDay->getDay();
         $totalDays = $this->daysInMonth();
         return (int) ceil(($firstDayOfWeek + $totalDays) / 7);
@@ -571,7 +632,7 @@ class NepaliDate
      */
     public function startOfMonth(): self
     {
-        return new static($this->year, $this->month, 1);
+        return $this->withDate($this->year, $this->month, 1);
     }
 
     /**
@@ -580,7 +641,7 @@ class NepaliDate
     public function endOfMonth(): self
     {
         $daysInMonth = $this->daysInMonth();
-        return (new static($this->year, $this->month, $daysInMonth))->endOfDay();
+        return $this->withDate($this->year, $this->month, $daysInMonth)->endOfDay();
     }
 
     /**
@@ -588,7 +649,7 @@ class NepaliDate
      */
     public function startOfYear(): self
     {
-        return new static($this->year, 0, 1);
+        return $this->withDate($this->year, 0, 1);
     }
 
     /**
@@ -599,7 +660,7 @@ class NepaliDate
         $map = $this->getConstants()->dateMap;
         $yearIndex = $this->year - $map[0]['year'];
         $daysInChaitra = $map[$yearIndex]['days'][11];
-        return (new static($this->year, 11, $daysInChaitra))->endOfDay();
+        return $this->withDate($this->year, 11, $daysInChaitra)->endOfDay();
     }
 
     /**
@@ -639,25 +700,7 @@ class NepaliDate
      */
     public static function isValid(int $year, int $month, int $day): bool
     {
-        // Resolved outside the try so a broken calendar is reported, not mistaken for "invalid date".
-        $map = static::getConstants()->dateMap;
-
-        try {
-            if ($year < $map[0]['year'] || $year >= $map[0]['year'] + count($map)) {
-                return false;
-            }
-
-            if ($month < 0 || $month > 11) {
-                return false;
-            }
-
-            $yearIndex = $year - $map[0]['year'];
-            $daysInMonth = $map[$yearIndex]['days'][$month];
-
-            return $day >= 1 && $day <= $daysInMonth;
-        } catch (\Throwable $e) {
-            return false;
-        }
+        return self::isValidIn(static::getConstants()->dateMap, $year, $month, $day);
     }
 
     /**
@@ -668,24 +711,7 @@ class NepaliDate
      */
     public function isValidInstance(): bool
     {
-        $map = $this->getConstants()->dateMap;
-
-        try {
-            if ($this->year < $map[0]['year'] || $this->year >= $map[0]['year'] + count($map)) {
-                return false;
-            }
-
-            if ($this->month < 0 || $this->month > 11) {
-                return false;
-            }
-
-            $yearIndex = $this->year - $map[0]['year'];
-            $daysInMonth = $map[$yearIndex]['days'][$this->month];
-
-            return $this->day >= 1 && $this->day <= $daysInMonth;
-        } catch (\Throwable $e) {
-            return false;
-        }
+        return self::isValidIn($this->getConstants()->dateMap, $this->year, $this->month, $this->day);
     }
 
     /**
@@ -702,20 +728,12 @@ class NepaliDate
      */
     public static function getCalendarDays(int $year, int $month): array
     {
-        if ($month < 0 || $month > 11) {
-            throw new InvalidArgumentException('Invalid year or month');
-        }
-
-        static::getConstants(); // surface an invalid calendar instead of reporting a bad month
-
-        try {
-            $firstDay = new static($year, $month, 1);
-        } catch (\Throwable $e) {
-            throw new InvalidArgumentException('Invalid year or month');
-        }
-
-        $c = $firstDay->getConstants();
+        $c = static::getConstants();
         $map = $c->dateMap;
+        if (!self::isValidIn($map, $year, $month, 1)) {
+            throw new InvalidArgumentException('Invalid year or month');
+        }
+
         $mapStartYear = $map[0]['year'];
         $mapCount = count($map);
 
@@ -725,7 +743,8 @@ class NepaliDate
 
         $yearIndex = $year - $mapStartYear;
 
-        $firstDayOfWeek = $firstDay->getDay();
+        $firstDayMs = $c->epoch + Utils::daysBeforeMonth($map[$yearIndex], $month) * Utils::MS_PER_DAY;
+        $firstDayOfWeek = (int) gmdate('w', intdiv($firstDayMs, 1000));
 
         $daysInMonth = $map[$yearIndex]['days'][$month];
 
@@ -841,11 +860,11 @@ class NepaliDate
             throw new InvalidArgumentException('Quarter must be an integer between 1 and 4');
         }
 
-        $nepaliYear = $year ?? (new static())->getYear();
+        $nepaliYear = $year ?? self::toFields(static::getConstants(), self::nowMs())[0];
         $startMonth = ($quarter - 1) * 3;
 
-        $start = new static($nepaliYear, $startMonth, 1);
-        $end = (new static($nepaliYear, $startMonth + 2, 1))->endOfMonth();
+        $start = self::construct($nepaliYear, $startMonth, 1);
+        $end = self::construct($nepaliYear, $startMonth + 2, 1)->endOfMonth();
 
         return ['start' => $start, 'end' => $end];
     }
@@ -865,7 +884,7 @@ class NepaliDate
      */
     public static function getQuarters(?int $year = null): array
     {
-        $nepaliYear = $year ?? (new static())->getYear();
+        $nepaliYear = $year ?? self::toFields(static::getConstants(), self::nowMs())[0];
 
         return [
             'Q1' => static::getQuarter(1, $nepaliYear),
@@ -881,9 +900,7 @@ class NepaliDate
      */
     public static function getCurrentFiscalYear(): int
     {
-        $today = new static();
-        $year = $today->getYear();
-        $month = $today->getMonth();
+        [$year, $month] = self::toFields(static::getConstants(), self::nowMs());
 
         return $month < 3 ? $year - 1 : $year;
     }
@@ -922,8 +939,8 @@ class NepaliDate
             $endMonth -= 12;
         }
 
-        $start = new static($startYear, $startMonth, 1);
-        $end = (new static($endYear, $endMonth, 1))->endOfMonth();
+        $start = self::construct($startYear, $startMonth, 1);
+        $end = self::construct($endYear, $endMonth, 1)->endOfMonth();
 
         return ['start' => $start, 'end' => $end];
     }
@@ -949,16 +966,20 @@ class NepaliDate
     }
 
     /**
-     * Returns the start and end dates of the current fiscal year quarter.
+     * Returns the start and end dates of the fiscal year quarter that contains this date.
      *
      * @return array{start: self, end: self}
      */
     public function getCurrentFiscalYearQuarterDates(): array
     {
         $currentQuarter = $this->getCurrentFiscalYearQuarter();
-        $currentFiscalYear = static::getCurrentFiscalYear();
+        // Fiscal quarters match calendar quarters: Q4 is Baisakh to Ashadh of this same BS year.
+        $startMonth = $currentQuarter === 4 ? 0 : $currentQuarter * 3;
 
-        return static::getFiscalYearQuarter($currentQuarter, $currentFiscalYear);
+        return [
+            'start' => $this->withDate($this->year, $startMonth, 1),
+            'end' => $this->withDate($this->year, $startMonth + 2, 1)->endOfMonth(),
+        ];
     }
 
     /**

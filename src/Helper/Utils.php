@@ -8,7 +8,7 @@ use InvalidArgumentException;
 
 class Utils
 {
-    private const MS_PER_DAY = 86400000;
+    public const MS_PER_DAY = 86400000;
     private const MAX_DAYS_IN_MONTH = 32;
 
     /** Required length of every name table. */
@@ -160,6 +160,26 @@ class Utils
         );
 
         return $processed->markProcessed();
+    }
+
+    /**
+     * Milliseconds to add to a calendar day's UTC midnight so that the instant still falls on that
+     * day once the offset is applied. Zero for offsets of 0 to 24 hours (Nepal included); for any
+     * other offset it points at local midnight.
+     */
+    public static function dayShiftMs(int $utcOffsetMs): int
+    {
+        return $utcOffsetMs >= 0 && $utcOffsetMs < self::MS_PER_DAY ? 0 : -$utcOffsetMs;
+    }
+
+    /**
+     * Days from the epoch to the first day of a month.
+     *
+     * @param array{days:int[], totalDays:int, daysTillNow:int} $entry Processed year entry
+     */
+    public static function daysBeforeMonth(array $entry, int $month): int
+    {
+        return $entry['daysTillNow'] - $entry['totalDays'] + array_sum(array_slice($entry['days'], 0, $month));
     }
 
     /**
