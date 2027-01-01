@@ -886,7 +886,7 @@ class NepaliDate
         $nepaliYear = $year ?? self::toFields(static::getConstants(), self::nowMs())[0];
         $startMonth = ($quarter - 1) * 3;
 
-        $start = self::construct($nepaliYear, $startMonth, 1);
+        $start = self::construct($nepaliYear, $startMonth, 1)->startOfDay();
         $end = self::construct($nepaliYear, $startMonth + 2, 1)->endOfMonth();
 
         return ['start' => $start, 'end' => $end];
@@ -962,7 +962,7 @@ class NepaliDate
             $endMonth -= 12;
         }
 
-        $start = self::construct($startYear, $startMonth, 1);
+        $start = self::construct($startYear, $startMonth, 1)->startOfDay();
         $end = self::construct($endYear, $endMonth, 1)->endOfMonth();
 
         return ['start' => $start, 'end' => $end];
@@ -1000,7 +1000,7 @@ class NepaliDate
         $startMonth = $currentQuarter === 4 ? 0 : $currentQuarter * 3;
 
         return [
-            'start' => $this->withDate($this->year, $startMonth, 1),
+            'start' => $this->withDate($this->year, $startMonth, 1)->startOfDay(),
             'end' => $this->withDate($this->year, $startMonth + 2, 1)->endOfMonth(),
         ];
     }

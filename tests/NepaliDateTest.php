@@ -523,6 +523,22 @@ final class NepaliDateTest extends TestCase
         }
     }
 
+    public function testQuartersCoverWholeDays(): void
+    {
+        $fiscal = NepaliDate::getFiscalYearQuarters(2081);
+        $quarters = array_merge(array_values(NepaliDate::getQuarters(2081)), array_values($fiscal));
+        foreach (self::moments() as $d) {
+            $quarters[] = $d->getCurrentFiscalYearQuarterDates();
+        }
+        self::assertCount(12, $quarters);
+        foreach ($quarters as $quarter) {
+            self::assertSame(1, $quarter['start']->getDate());
+            self::assertSame([0, 0, 0, 0], self::time($quarter['start']));
+            self::assertSame([23, 59, 59, 999], self::time($quarter['end']));
+        }
+        self::assertSame(1, $fiscal['Q2']['start']->getTime() - $fiscal['Q1']['end']->getTime());
+    }
+
     public function testTimeOfDayDoesNotChangeADifferenceInDays(): void
     {
         foreach (self::moments() as $a) {
